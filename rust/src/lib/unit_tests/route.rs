@@ -95,6 +95,44 @@ fn test_verify_absent_route_still_found() {
 }
 
 #[test]
+fn test_route_ignore_excludes_matching_route_from_absent_match() {
+    let desired: Routes = serde_yaml::from_str(
+        r"
+config:
+- destination: 10.0.0.0/8
+  next-hop-interface: eth1
+  state: ignore
+- state: absent
+  next-hop-interface: eth1
+",
+    )
+    .unwrap();
+    let current: Routes = serde_yaml::from_str(
+        r"
+config:
+- destination: 10.0.0.0/8
+  next-hop-interface: eth1
+- destination: 192.0.2.0/24
+  next-hop-interface: eth1
+",
+    )
+    .unwrap();
+
+    let (merged_ifaces, _) = gen_merged_ifaces_for_route_test();
+    let merged_routes =
+        MergedRoutes::new(desired, current, &merged_ifaces).unwrap();
+
+    assert!(merged_routes.changed_routes.iter().any(|route| {
+        route.is_absent()
+            && route.destination == Some("192.0.2.0/24".to_string())
+    }));
+    assert!(!merged_routes.changed_routes.iter().any(|route| {
+        route.is_absent()
+            && route.destination == Some("10.0.0.0/8".to_string())
+    }));
+}
+
+#[test]
 fn test_verify_current_has_more_routes() {
     let mut cur_routes = gen_test_routes_conf();
     if let Some(config_routes) = cur_routes.config.as_mut() {

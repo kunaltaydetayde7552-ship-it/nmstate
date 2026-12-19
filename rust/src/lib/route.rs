@@ -710,6 +710,17 @@ impl MergedRoutes {
         current: Routes,
         merged_ifaces: &MergedInterfaces,
     ) -> Result<Self, NmstateError> {
+        let ignored_routes = desired
+            .config
+            .as_ref()
+            .map(|routes| {
+                routes
+                    .iter()
+                    .filter(|route| route.is_ignore())
+                    .cloned()
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
         desired.remove_ignored_routes();
         desired.validate()?;
         desired.resolve_next_hop_iface_ref(merged_ifaces)?;
@@ -833,10 +844,13 @@ impl MergedRoutes {
                         || (!rt.is_ipv6()
                             && ifaces_with_ipv4_disabled
                                 .contains(&via.as_str()))
-                        || desired_routes
+                        || (desired_routes
                             .iter()
                             .filter(|r| r.is_absent())
                             .any(|absent_rt| absent_rt.is_match(rt))
+                            && !ignored_routes
+                                .iter()
+                                .any(|ignored_rt| ignored_rt.is_match(rt)))
                         || is_replaced_special(rt)
                     {
                         let mut new_rt = rt.clone();
@@ -849,10 +863,13 @@ impl MergedRoutes {
                     // Special routes with no next-hop interface. Drop them when
                     // desired marks them absent or replaces the route-type for
                     // the same destination, table, and metric.
-                    if desired_routes
+                    if (desired_routes
                         .iter()
                         .filter(|r| r.is_absent())
                         .any(|absent_rt| absent_rt.is_match(rt))
+                        && !ignored_routes
+                            .iter()
+                            .any(|ignored_rt| ignored_rt.is_match(rt)))
                         || is_replaced_special(rt)
                     {
                         let mut new_rt = rt.clone();
